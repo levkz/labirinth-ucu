@@ -7,122 +7,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from generator import generate_maze
-from parser import load_csv, parse_text
+from maze_io import read_maze
 from pathfinder import trace_shortest_path
 from visualization import MazeItem, animate_maze_grid
 
-# Nine 7x11 mazes with distinct layouts and path lengths so panels finish at
-# different times across the 3x3 grid.
-SAMPLE_MAZES: tuple[tuple[str, str], ...] = (
-    (
-        "Maze 1 · Corridor",
-        """
-        ###########
-        #S..#.....#
-        #.#.#.###.#
-        #.#...#...#
-        #.#####.#.#
-        #.......#E#
-        ###########
-        """,
-    ),
-    (
-        "Maze 2 · Serpentine",
-        """
-        ###########
-        #S#.......#
-        #.#.#####.#
-        #.#.....#.#
-        #.#####.#.#
-        #.......#E#
-        ###########
-        """,
-    ),
-    (
-        "Maze 3 · Split Gate",
-        """
-        ###########
-        #S....#...#
-        ###.#.#.#.#
-        #...#...#.#
-        #.###.###.#
-        #........E#
-        ###########
-        """,
-    ),
-    (
-        "Maze 4 · Twin Loops",
-        """
-        ###########
-        #...#....E#
-        #.#.#.###.#
-        #.#...#...#
-        #S###.#.#.#
-        #.....#...#
-        ###########
-        """,
-    ),
-    (
-        "Maze 5 · Center Twist",
-        """
-        ###########
-        #S..#.....#
-        ###.#.###.#
-        #...#...#.#
-        #.#.###.#.#
-        #.#.....#E#
-        ###########
-        """,
-    ),
-    (
-        "Maze 6 · Backtrack",
-        """
-        ###########
-        #.....#..E#
-        #.###.#.#.#
-        #.#.....#.#
-        #.#.###.#.#
-        #S..#.....#
-        ###########
-        """,
-    ),
-    (
-        "Maze 7 · Open Fork",
-        """
-        ###########
-        #S..#.....#
-        #.#...###.#
-        #...#.#...#
-        ###.#.#.###
-        #........E#
-        ###########
-        """,
-    ),
-    (
-        "Maze 8 · Reverse",
-        """
-        ###########
-        #E..#.....#
-        #.#.#.###.#
-        #.#.....#.#
-        #.#####.#.#
-        #.......#S#
-        ###########
-        """,
-    ),
-    (
-        "Maze 9 · Long Detour",
-        """
-        ###########
-        #S........#
-        #########.#
-        #.#E....#.#
-        #.#.###.#.#
-        #.........#
-        ###########
-        """,
-    ),
-)
+SAMPLE_MAZE_DIR = Path(__file__).with_name("sample_mazes")
 
 
 def _positive_float(value: str) -> float:
@@ -136,16 +25,26 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
-def _build_maze_item(title: str, grid: list[list[str]], start=None, end=None) -> MazeItem:
+def _build_maze_item(title: str, grid: list[list[str]]) -> MazeItem:
     """Trace BFS on `grid` and package it into a MazeItem."""
-    trace = trace_shortest_path(grid, start, end)
+    trace = trace_shortest_path(grid)
     return MazeItem(title=title, grid=grid, path=trace.path, trace=trace)
+
+
+def _format_sample_title(stem: str) -> str:
+    """'01_corridor' -> 'Maze 1 : Corridor'."""
+    parts = stem.split("_", maxsplit=1)
+    if len(parts) == 2 and parts[0].isdigit():
+        label = parts[1].replace("_", " ").title()
+        return f"Maze {int(parts[0])} : {label}"
+    return stem.replace("_", " ").title()
 
 
 def load_maze_items(
     inputs: Sequence[str] | None = None,
     use_generator: bool = False,
     count: int = 9,
+    sample_dir: str | Path = SAMPLE_MAZE_DIR,
 ) -> list[MazeItem]:
     """Build up to `count` traced MazeItem instances for the 3x3 display."""
     items: list[MazeItem] = []
@@ -153,8 +52,8 @@ def load_maze_items(
     if inputs:
         for raw_path in inputs[:count]:
             path_obj = Path(raw_path)
-            grid, start, end = load_csv(path_obj)
-            items.append(_build_maze_item(path_obj.stem, grid, start, end))
+            grid = read_maze(str(path_obj))
+            items.append(_build_maze_item(path_obj.stem, grid))
 
     if use_generator:
         idx = len(items)
@@ -164,12 +63,13 @@ def load_maze_items(
             idx += 1
         return items
 
-    sample_idx = 0
-    while len(items) < count and sample_idx < len(SAMPLE_MAZES):
-        title, raw_text = SAMPLE_MAZES[sample_idx]
-        grid, start, end = parse_text(raw_text)
-        items.append(_build_maze_item(title, grid, start, end))
-        sample_idx += 1
+    if len(items) < count:
+        sample_files = sorted(Path(sample_dir).glob("*.txt"))
+        for path_obj in sample_files:
+            if len(items) >= count:
+                break
+            grid = read_maze(str(path_obj))
+            items.append(_build_maze_item(_format_sample_title(path_obj.stem), grid))
 
     return items
 
@@ -198,14 +98,14 @@ def build_parser() -> argparse.ArgumentParser:
         "-i",
         "--inputs",
         nargs="+",
-        metavar="CSV",
-        help="optional .csv maze files to display (up to 9; remaining slots use sample mazes)",
+        metavar="FILE",
+        help="optional .csv or .txt maze files to display (up to 9; remaining slots use sample_mazes/)",
     )
     parser.add_argument(
         "-g",
         "--use-generator",
         action="store_true",
-        help="fill slots using generator.generate_maze instead of built-in sample mazes",
+        help="fill slots using generator.generate_maze instead of sample_mazes/",
     )
     parser.add_argument(
         "--alt-screen",
