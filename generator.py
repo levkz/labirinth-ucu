@@ -1,63 +1,74 @@
-"""
-generator.py — Maze generation module (Denys's branch).
 
-Generates n x m mazes represented as 2D character matrices using:
-'#' (wall), '.' (walkable cell), 'S' (start), 'E' (exit).
-
-NOTE: Current implementation is a mock scaffold returning deterministic
-sample mazes for testing and demonstration.
-"""
-
-from __future__ import annotations
-
-from typing import TypeAlias
-
-Grid: TypeAlias = list[list[str]]
+import random
 
 
-def generate_maze(
-    rows: int = 7,
-    cols: int = 11,
-    seed: int | None = None,
-    solvable: bool = True,
-) -> Grid:
-    """
-    [MOCK] Generate an n x m maze matrix.
+def generate_maze(rows, cols):
+    """Повертає випадковий лабіринт розміром rows x cols."""
+    if rows < 5 or cols < 5:
+        raise ValueError("Розміри мають бути не менші за 5")
 
-    Args:
-        rows: Desired number of rows (n).
-        cols: Desired number of columns (m).
-        seed: Optional random seed for reproducibility.
-        solvable: If False, returns a mock maze with no valid path to 'E'.
+    grid = []
 
-    Returns:
-        2D list of characters representing the generated maze.
+    for _ in range(rows):
+        grid.append(["#"] * cols)
 
-    TODO (Denys):
-        - Implement real maze generation (e.g. Randomized DFS / Prim's / Kruskal's).
-        - Support arbitrary dimensions up to |n, m| < 10^4.
-        - Guarantee connectivity when solvable=True and optional loops/difficulty.
-    """
-    _ = (rows, cols, seed)  # Reserved for full implementation
+    for i in range(1, rows - 1):
+        for j in range(cols):
+            if j % 2 == 1 and i % 2 ==1 and j != cols - 1:
+                grid[i][j] = '.'
 
-    if not solvable:
-        raw = [
-            "########",
-            "#S..#..#",
-            "#.#.##.#",
-            "#...#E.#",
-            "########",
-        ]
-        return [list(row) for row in raw]
 
-    # Mock generated 7x11 maze
-    raw = [
-        "###########",
-        "#S..#.....#",
-        "#.#.#.###.#",
-        "#.#...#...#",
-        "#.#####.#.#",
-        "#.......#E#",
-        "###########",
-    ]
-    return [list(row) for row in raw]
+    stack = [(1, 1)]
+    visited = {(1, 1)}
+    path = [(1, 1)]
+
+    while stack:
+        directrions = []
+
+        #up
+        if stack[-1][0] - 2 > 0 and (stack[-1][0] - 2, stack[-1][1]) not in visited:
+                directrions.append((stack[-1][0] - 2, stack[-1][1]))
+        #down
+        if stack[-1][0] + 2 < rows - 1 and (stack[-1][0] + 2, stack[-1][1]) not in visited:
+                directrions.append((stack[-1][0] + 2, stack[-1][1]))
+        #right
+        if stack[-1][1] + 2 < cols - 1 and (stack[-1][0], stack[-1][1] + 2) not in visited:
+                directrions.append((stack[-1][0], stack[-1][1] + 2))
+        #left
+        if stack[-1][1] - 2 > 0 and (stack[-1][0], stack[-1][1] - 2) not in visited:
+                directrions.append((stack[-1][0], stack[-1][1] - 2))
+
+        if len(directrions) == 0:
+            stack.pop()
+            continue
+
+        move = random.choice(directrions)
+
+        x1, y1 = stack[-1]
+        x2, y2 = move
+
+        #зафарбовую між кроком точку
+        path.append(((x1 + x2)//2, (y1 + y2)//2))
+        stack.append(move)
+        visited.add(move)
+
+    for point in path:
+        grid[point[0]][point[1]] = '.'
+
+
+    grid[1][1] = 'S'
+
+    #визначаю де має стояти кінець, якщо обидва не є непарними одночасно
+    if rows % 2 == 1:
+        end_r = rows - 2
+    else:
+        end_r = rows - 3
+
+    if cols % 2 == 1:
+        end_c = cols - 2
+    else:
+        end_c = cols - 3
+
+    grid[end_r][end_c] = 'E'
+    return grid
+
