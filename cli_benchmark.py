@@ -20,10 +20,10 @@ def get_size(s):
     return h, w
 
 
-def run_benchmarks(sizes=None, repeats=3, seed=42):
+def run_benchmarks(sizes=None, repeats=3):
     out = []
     for h, w in (sizes or SIZES):
-        grid = generate_maze(h, w, seed=seed, solvable=True)
+        grid = generate_maze(h, w)
 
         times = []
         for _ in range(repeats):
@@ -65,7 +65,6 @@ def main(argv=None):
     ap.add_argument('-i', '--input', help='path to the .csv maze')
     ap.add_argument('-g', '--generate', action='store_true', help='use a generated maze')
     ap.add_argument('-s', '--size', type=get_size, default=(7, 11), help='size of generated maze, e.g. 100x100')
-    ap.add_argument('--seed', type=int, default=42)
     ap.add_argument('-b', '--benchmark', action='store_true', help='run benchmarks')
     ap.add_argument('--sizes', type=get_size, nargs='+', help='e.g. 100x100 1000x1000')
     ap.add_argument('-r', '--repeats', type=int, default=3, help='runs per size')
@@ -79,7 +78,7 @@ def main(argv=None):
     if args.benchmark:
         if args.repeats < 1:
             return '--repeats must be at least 1'
-        res = run_benchmarks(args.sizes, args.repeats, args.seed)
+        res = run_benchmarks(args.sizes, args.repeats)
         out.append('\033[1m=== Benchmark Results ===\033[0m')
         out.append(print_table(res))
 
