@@ -7,36 +7,15 @@ Output contract:
 - -1 if there is no exit / no valid path exists.
 """
 
-from __future__ import annotations
-
 from collections import deque
-from typing import TypeAlias
 
-Grid: TypeAlias = list[list[str]]
-Coord: TypeAlias = tuple[int, int]
-PathResult: TypeAlias = list[Coord] | int
-
-
-def _find_endpoints(grid: Grid) -> tuple[Coord | None, Coord | None]:
-    """Locate 'S' (start) and 'E' (end) coordinates in the maze grid."""
-    start: Coord | None = None
-    end: Coord | None = None
-
-    for r, row in enumerate(grid):
-        for c, coll in enumerate(row):
-            if coll == "S":
-                start = (r, c)
-            elif coll == "E":
-                end = (r, c)
-
-    return start, end
-
+from parser import find_endpoints
 
 def find_shortest_path(
-    grid: Grid,
-    start: Coord | None = None,
-    end: Coord | None = None,
-) -> PathResult:
+    grid: list[list[str]],
+    start: tuple[int, int] | None = None,
+    end: tuple[int, int] | None = None,
+) -> list[tuple[int, int]] | int:
     """
     Find the shortest path from start to end in the maze using BFS.
 
@@ -52,59 +31,47 @@ def find_shortest_path(
         return -1
 
     if start is None or end is None:
-        detected_start, detected_end = _find_endpoints(grid)
-        start = start if start is not None else detected_start
-        end = end if end is not None else detected_end
+        found_start, found_end = find_endpoints(grid)
+        start = start or found_start
+        end = end or found_end
 
     if start is None or end is None:
         return -1
 
     rows, cols = len(grid), len(grid[0])
-    if not (
-        0 <= start[0] < rows
-        and 0 <= start[1] < cols
-        and 0 <= end[0] < rows
-        and 0 <= end[1] < cols
-    ):
-        return -1
+    for r, c in (start, end):
+        if not (0 <= r < rows and 0 <= c < cols) or grid[r][c] == "#":
+            return -1
 
-    if grid[start[0]][start[1]] == "#" or grid[end[0]][end[1]] == "#":
-        return -1
-
-    previous: list[list[Coord | None]] = [[None] * cols for _ in range(rows)]
+    previous: list[list[tuple[int, int] | None]] = [[None] * cols for _ in range(rows)]
     previous[start[0]][start[1]] = start
     queue = deque([start])
 
-    directions = ((1, 0), (-1, 0), (0, 1), (0, -1))
-
     while queue:
-        current_row, current_col = queue.popleft()
-
-        if (current_row, current_col) == end:
+        current = queue.popleft()
+        if current == end:
             break
 
-        for delta_row, delta_col in directions:
-            next_row = current_row + delta_row
-            next_col = current_col + delta_col
-
+        r, c = current
+        for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
             if (
-                0 <= next_row < rows
-                and 0 <= next_col < cols
-                and grid[next_row][next_col] != "#"
-                and previous[next_row][next_col] is None
+                0 <= nr < rows
+                and 0 <= nc < cols
+                and grid[nr][nc] != "#"
+                and previous[nr][nc] is None
             ):
-                previous[next_row][next_col] = (current_row, current_col)
-                queue.append((next_row, next_col))
+                previous[nr][nc] = current
+                queue.append((nr, nc))
 
     if previous[end[0]][end[1]] is None:
         return -1
 
-    path: list[Coord] = []
-    current = end
-    while current != start:
-        path.append(current)
-        current = previous[current[0]][current[1]]
+    path = [end]
+    while path[-1] != start:
+        r, c = path[-1]
+        step = previous[r][c]
+        assert step is not None  # every cell on the path has a predecessor
+        path.append(step)
 
-    path.append(start)
     path.reverse()
     return path
