@@ -5,10 +5,10 @@ from collections.abc import Sequence
 from pathlib import Path
 import random
 
+from animation import animate_maze
 from generator import generate_maze
 from maze_io import read_maze
 from pathfinder import trace_shortest_path
-from visualization import animate_maze
 
 DEFAULT_MAZE_FILE = Path(__file__).with_name("sample_mazes") / "01_corridor.txt"
 
