@@ -1,5 +1,5 @@
 """
-pathfinder.py — Shortest path search algorithm module (Olia's branch).
+pathfinder.py — Shortest path search algorithm module.
 
 Finds the shortest path from 'S' to 'E' in an n x m maze matrix.
 Output contract:
@@ -10,10 +10,8 @@ Output contract:
 from collections import deque
 from dataclasses import dataclass
 
-from parser import find_endpoints
+from parser import Coord, Grid, find_endpoints
 
-type Grid = list[list[str]]
-type Coord = tuple[int, int]
 type PathResult = list[Coord] | int
 
 
@@ -43,15 +41,21 @@ def _resolve_valid_endpoints(
     if not grid or not grid[0]:
         return None
 
+    cols = len(grid[0])
+    if any(len(row) != cols for row in grid):
+        return None
+
     if start is None or end is None:
         found_start, found_end = find_endpoints(grid)
-        start = start or found_start
-        end = end or found_end
+        if start is None:
+            start = found_start
+        if end is None:
+            end = found_end
 
     if start is None or end is None:
         return None
 
-    rows, cols = len(grid), len(grid[0])
+    rows = len(grid)
     for r, c in (start, end):
         if not (0 <= r < rows and 0 <= c < cols) or grid[r][c] == "#":
             return None
@@ -85,7 +89,7 @@ def _run_bfs(
     """Execute BFS from `start` to `end`, optionally recording expansion steps."""
     endpoints = _resolve_valid_endpoints(grid, start, end)
     if endpoints is None:
-        return SearchTrace(start=start, steps=[], path=-1)
+        return SearchTrace(start=None, steps=[], path=-1)
 
     start, end = endpoints
     rows, cols = len(grid), len(grid[0])
