@@ -11,7 +11,7 @@ and notebook preview.
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from rich.align import Align
 from rich.console import Console, Group
@@ -216,14 +216,41 @@ class MazeFrameState:
     """Visual state of a single maze at one animation frame."""
 
     phase: Literal["ready", "searching", "tracing", "solved", "failed"]
-    visited: frozenset[Coord]
-    frontier: frozenset[Coord]
-    current: frozenset[Coord]
-    path_revealed: tuple[Coord, ...]
-    path_head: Coord | None
-    total_visited: int
-    queue_size: int
-    path_total: int
+    visited: frozenset[Coord] = frozenset()
+    frontier: frozenset[Coord] = frozenset()
+    current: frozenset[Coord] = frozenset()
+    path_revealed: tuple[Coord, ...] = ()
+    path_head: Coord | None = None
+    total_visited: int = 0
+    queue_size: int = 0
+    path_total: int = 0
+
+    @classmethod
+    def with_defaults(
+        cls,
+        phase: Literal["ready", "searching", "tracing", "solved", "failed"],
+        *,
+        visited: frozenset[Coord] = frozenset(),
+        frontier: frozenset[Coord] = frozenset(),
+        current: frozenset[Coord] = frozenset(),
+        path_revealed: tuple[Coord, ...] = (),
+        path_head: Coord | None = None,
+        total_visited: int = 0,
+        queue_size: int = 0,
+        path_total: int = 0,
+    ) -> Self:
+        """Build a MazeFrameState with default empty/zero values for omitted fields."""
+        return cls(
+            phase=phase,
+            visited=visited,
+            frontier=frontier,
+            current=current,
+            path_revealed=path_revealed,
+            path_head=path_head,
+            total_visited=total_visited,
+            queue_size=queue_size,
+            path_total=path_total,
+        )
 
 
 def _group_steps(steps: list[BFSStep], mode: AnimationMode) -> list[list[BFSStep]]:
@@ -248,18 +275,9 @@ def build_maze_timeline(
     path_list = item.path if isinstance(item.path, list) else None
     path_total = len(path_list) if path_list is not None else 0
 
-    ready_frame = MazeFrameState(
-        phase="ready",
-        visited=frozenset(),
-        frontier=frozenset(),
-        current=frozenset(),
-        path_revealed=(),
-        path_head=None,
-        total_visited=0,
-        queue_size=0,
-        path_total=path_total,
-    )
-    timeline: list[MazeFrameState] = [ready_frame]
+    timeline: list[MazeFrameState] = [
+        MazeFrameState.with_defaults("ready", path_total=path_total)
+    ]
 
     visited: set[Coord] = set()
     if mode != "path" and item.trace is not None:
@@ -273,13 +291,11 @@ def build_maze_timeline(
                 frontier.update(step.discovered)
 
             timeline.append(
-                MazeFrameState(
-                    phase="searching",
+                MazeFrameState.with_defaults(
+                    "searching",
                     visited=frozenset(visited),
                     frontier=frozenset(frontier),
                     current=current_cells,
-                    path_revealed=(),
-                    path_head=None,
                     total_visited=len(visited),
                     queue_size=len(frontier),
                     path_total=path_total,
@@ -288,16 +304,10 @@ def build_maze_timeline(
 
     if path_list is None:
         timeline.append(
-            MazeFrameState(
-                phase="failed",
+            MazeFrameState.with_defaults(
+                "failed",
                 visited=frozenset(visited),
-                frontier=frozenset(),
-                current=frozenset(),
-                path_revealed=(),
-                path_head=None,
                 total_visited=len(visited),
-                queue_size=0,
-                path_total=0,
             )
         )
         return timeline
@@ -305,15 +315,11 @@ def build_maze_timeline(
     frozen_visited = frozenset(visited)
     if mode != "path" and item.trace is not None:
         timeline.append(
-            MazeFrameState(
-                phase="solved",
+            MazeFrameState.with_defaults(
+                "solved",
                 visited=frozen_visited,
-                frontier=frozenset(),
-                current=frozenset(),
                 path_revealed=tuple(path_list),
-                path_head=None,
                 total_visited=len(frozen_visited),
-                queue_size=0,
                 path_total=len(path_list),
             )
         )
@@ -322,15 +328,12 @@ def build_maze_timeline(
     for k in range(1, len(path_list) + 1):
         is_done = k == len(path_list)
         timeline.append(
-            MazeFrameState(
-                phase="solved" if is_done else "tracing",
+            MazeFrameState.with_defaults(
+                "solved" if is_done else "tracing",
                 visited=frozen_visited,
-                frontier=frozenset(),
-                current=frozenset(),
                 path_revealed=tuple(path_list[:k]),
                 path_head=None if is_done else path_list[k - 1],
                 total_visited=len(frozen_visited),
-                queue_size=0,
                 path_total=len(path_list),
             )
         )
@@ -338,33 +341,22 @@ def build_maze_timeline(
     return timeline
 
 
-def _frame_from_revealed(path: PathResult | None, revealed_steps: int | None) -> MazeFrameState:
+def _frame_from_revealed(
+    path: PathResult | None, revealed_steps: int | None
+) -> MazeFrameState:
     """Build a MazeFrameState for direct path-only rendering."""
     if not isinstance(path, list):
-        return MazeFrameState(
-            phase="failed" if path == -1 else "ready",
-            visited=frozenset(),
-            frontier=frozenset(),
-            current=frozenset(),
-            path_revealed=(),
-            path_head=None,
-            total_visited=0,
-            queue_size=0,
-            path_total=0,
-        )
+        return MazeFrameState.with_defaults("failed" if path == -1 else "ready")
 
-    limit = len(path) if revealed_steps is None else max(0, min(revealed_steps, len(path)))
+    limit = (
+        len(path) if revealed_steps is None else max(0, min(revealed_steps, len(path)))
+    )
     revealed_slice = tuple(path[:limit])
     is_done = len(path) > 0 and limit >= len(path)
-    return MazeFrameState(
-        phase="solved" if is_done else ("tracing" if limit > 0 else "ready"),
-        visited=frozenset(),
-        frontier=frozenset(),
-        current=frozenset(),
+    return MazeFrameState.with_defaults(
+        "solved" if is_done else ("tracing" if limit > 0 else "ready"),
         path_revealed=revealed_slice,
         path_head=revealed_slice[-1] if 0 < limit < len(path) else None,
-        total_visited=0,
-        queue_size=0,
         path_total=len(path),
     )
 
@@ -456,7 +448,10 @@ def _resolve_cell_key(
         (coord in path_set, "path_solved" if state.phase == "solved" else "path"),
         (coord in state.current, "current"),
         (coord in state.frontier, "frontier"),
-        (coord in state.visited, "visited_failed" if state.phase == "failed" else "visited"),
+        (
+            coord in state.visited,
+            "visited_failed" if state.phase == "failed" else "visited",
+        ),
     )
     for matches, token_key in overlays:
         if matches:
@@ -473,8 +468,12 @@ def _format_panel_subtitle(frame: MazeFrameState) -> str:
             if frame.path_total > 0
             else "[dim]Ready (no exit)[/]"
         ),
-        "searching": lambda: f"[yellow]BFS {frame.total_visited} · Q:{frame.queue_size}[/]",
-        "tracing": lambda: f"[cyan]Path {len(frame.path_revealed)}/{frame.path_total}[/]",
+        "searching": lambda: (
+            f"[yellow]BFS {frame.total_visited} · Q:{frame.queue_size}[/]"
+        ),
+        "tracing": lambda: (
+            f"[cyan]Path {len(frame.path_revealed)}/{frame.path_total}[/]"
+        ),
         "solved": lambda: (
             f"[bold green]{step_count} steps · {frame.total_visited} vis[/]"
             if frame.total_visited > 0
@@ -624,7 +623,14 @@ def animate_maze_grid(
     refresh_rate = max(10, min(60, int(speed) + 4))
 
     initial = build_maze_grid_renderable(
-        visible, 0, speed, max_steps, rows=rows, cols=cols, timelines=timelines, mode=mode
+        visible,
+        0,
+        speed,
+        max_steps,
+        rows=rows,
+        cols=cols,
+        timelines=timelines,
+        mode=mode,
     )
     with Live(
         initial,
