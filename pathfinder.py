@@ -23,17 +23,14 @@ class BFSStep:
 
     current: Coord
     discovered: tuple[Coord, ...]
-    depth: int
 
 
 @dataclass(frozen=True)
 class SearchTrace:
-    """Full BFS execution trace alongside the final shortest-path result."""
+    """BFS execution trace alongside the final shortest-path result."""
 
     start: Coord | None
-    end: Coord | None
     steps: list[BFSStep]
-    distances: dict[Coord, int]
     path: PathResult
 
 
@@ -132,35 +129,22 @@ def trace_shortest_path(
     start: Coord | None = None,
     end: Coord | None = None,
 ) -> SearchTrace:
-    """
-    Run BFS and return a step-by-step trace alongside the shortest path.
-
-    Args:
-        grid: 2D maze matrix containing '#', '.', 'S', 'E'.
-        start: Optional (row, col) start coordinate. Detected from 'S' if None.
-        end: Optional (row, col) end coordinate. Detected from 'E' if None.
-
-    Returns:
-        SearchTrace containing recorded BFS expansions, distances, and path (-1 if unreachable).
-    """
+    """Run BFS and return recorded expansions alongside the shortest path."""
     endpoints = _resolve_valid_endpoints(grid, start, end)
     if endpoints is None:
-        return SearchTrace(start=start, end=end, steps=[], distances={}, path=-1)
+        return SearchTrace(start=start, steps=[], path=-1)
 
     start, end = endpoints
     rows, cols = len(grid), len(grid[0])
     previous: list[list[Coord | None]] = [[None] * cols for _ in range(rows)]
     previous[start[0]][start[1]] = start
-    distances: dict[Coord, int] = {start: 0}
     queue = deque([start])
     steps: list[BFSStep] = []
 
     while queue:
         current = queue.popleft()
-        current_depth = distances[current]
-
         if current == end:
-            steps.append(BFSStep(current=current, discovered=(), depth=current_depth))
+            steps.append(BFSStep(current=current, discovered=()))
             break
 
         r, c = current
@@ -174,19 +158,12 @@ def trace_shortest_path(
             ):
                 neighbor = (nr, nc)
                 previous[nr][nc] = current
-                distances[neighbor] = current_depth + 1
                 discovered.append(neighbor)
                 queue.append(neighbor)
 
-        steps.append(BFSStep(current=current, discovered=tuple(discovered), depth=current_depth))
+        steps.append(BFSStep(current=current, discovered=tuple(discovered)))
 
-    if previous[end[0]][end[1]] is None:
-        return SearchTrace(start=start, end=end, steps=steps, distances=distances, path=-1)
-
-    return SearchTrace(
-        start=start,
-        end=end,
-        steps=steps,
-        distances=distances,
-        path=_reconstruct_path(previous, start, end),
+    path: PathResult = (
+        -1 if previous[end[0]][end[1]] is None else _reconstruct_path(previous, start, end)
     )
+    return SearchTrace(start=start, steps=steps, path=path)

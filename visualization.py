@@ -20,12 +20,11 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from pathfinder import BFSStep, SearchTrace
+from pathfinder import SearchTrace
 
 type Grid = list[list[str]]
 type Coord = tuple[int, int]
 type PathResult = list[Coord] | int
-type AnimationMode = Literal["bfs", "wave", "path"]
 
 
 def render_unicode(grid: Grid, path: PathResult | None = None) -> str:
@@ -203,249 +202,113 @@ def plot_benchmarks(results: list[dict[str, Any]]) -> None:
 
 @dataclass(frozen=True)
 class MazeItem:
-    """Container pairing a maze grid with its display title, path, and optional BFS trace."""
+    """Container pairing a maze grid with its display title and BFS trace."""
 
     title: str
     grid: Grid
-    path: PathResult
-    trace: SearchTrace | None = None
+    trace: SearchTrace
 
 
 @dataclass(frozen=True)
 class MazeFrameState:
     """Visual state of a single maze at one animation frame."""
 
-    phase: Literal["ready", "searching", "tracing", "solved", "failed"]
+    phase: Literal["ready", "searching", "solved", "failed"]
     visited: frozenset[Coord] = frozenset()
     frontier: frozenset[Coord] = frozenset()
     current: frozenset[Coord] = frozenset()
-    path_revealed: tuple[Coord, ...] = ()
-    path_head: Coord | None = None
-    total_visited: int = 0
-    queue_size: int = 0
-    path_total: int = 0
+    path: frozenset[Coord] = frozenset()
 
     @classmethod
     def with_defaults(
         cls,
-        phase: Literal["ready", "searching", "tracing", "solved", "failed"],
+        phase: Literal["ready", "searching", "solved", "failed"],
         *,
         visited: frozenset[Coord] = frozenset(),
         frontier: frozenset[Coord] = frozenset(),
         current: frozenset[Coord] = frozenset(),
-        path_revealed: tuple[Coord, ...] = (),
-        path_head: Coord | None = None,
-        total_visited: int = 0,
-        queue_size: int = 0,
-        path_total: int = 0,
+        path: frozenset[Coord] = frozenset(),
     ) -> Self:
-        """Build a MazeFrameState with default empty/zero values for omitted fields."""
+        """Build a MazeFrameState with default empty sets for omitted fields."""
         return cls(
-            phase=phase,
-            visited=visited,
-            frontier=frontier,
-            current=current,
-            path_revealed=path_revealed,
-            path_head=path_head,
-            total_visited=total_visited,
-            queue_size=queue_size,
-            path_total=path_total,
+            phase=phase, visited=visited, frontier=frontier, current=current, path=path
         )
 
 
-def _group_steps(steps: list[BFSStep], mode: AnimationMode) -> list[list[BFSStep]]:
-    """Group BFS steps into per-node (`bfs`) or per-depth (`wave`) chunks."""
-    if mode == "bfs":
-        return [[step] for step in steps]
-
-    grouped: list[list[BFSStep]] = []
-    for step in steps:
-        if grouped and grouped[-1][0].depth == step.depth:
-            grouped[-1].append(step)
-        else:
-            grouped.append([step])
-    return grouped
-
-
-def build_maze_timeline(
-    item: MazeItem,
-    mode: AnimationMode = "bfs",
-) -> list[MazeFrameState]:
-    """Precompute the sequence of visual frames for a maze in the given mode."""
-    path_list = item.path if isinstance(item.path, list) else None
-    path_total = len(path_list) if path_list is not None else 0
-
-    timeline: list[MazeFrameState] = [
-        MazeFrameState.with_defaults("ready", path_total=path_total)
-    ]
-
+def build_maze_timeline(item: MazeItem) -> list[MazeFrameState]:
+    """Precompute the sequence of BFS frames for a single maze."""
+    trace = item.trace
+    timeline: list[MazeFrameState] = [MazeFrameState.with_defaults("ready")]
     visited: set[Coord] = set()
-    if mode != "path" and item.trace is not None:
-        trace = item.trace
-        frontier: set[Coord] = {trace.start} if trace.start is not None else set()
-        for chunk in _group_steps(trace.steps, mode):
-            current_cells = frozenset(step.current for step in chunk)
-            frontier.difference_update(current_cells)
-            visited.update(current_cells)
-            for step in chunk:
-                frontier.update(step.discovered)
+    frontier: set[Coord] = {trace.start} if trace.start is not None else set()
 
-            timeline.append(
-                MazeFrameState.with_defaults(
-                    "searching",
-                    visited=frozenset(visited),
-                    frontier=frozenset(frontier),
-                    current=current_cells,
-                    total_visited=len(visited),
-                    queue_size=len(frontier),
-                    path_total=path_total,
-                )
-            )
-
-    if path_list is None:
+    for step in trace.steps:
+        frontier.discard(step.current)
+        visited.add(step.current)
+        frontier.update(step.discovered)
         timeline.append(
             MazeFrameState.with_defaults(
-                "failed",
+                "searching",
                 visited=frozenset(visited),
-                total_visited=len(visited),
-            )
-        )
-        return timeline
-
-    frozen_visited = frozenset(visited)
-    if mode != "path" and item.trace is not None:
-        timeline.append(
-            MazeFrameState.with_defaults(
-                "solved",
-                visited=frozen_visited,
-                path_revealed=tuple(path_list),
-                total_visited=len(frozen_visited),
-                path_total=len(path_list),
-            )
-        )
-        return timeline
-
-    for k in range(1, len(path_list) + 1):
-        is_done = k == len(path_list)
-        timeline.append(
-            MazeFrameState.with_defaults(
-                "solved" if is_done else "tracing",
-                visited=frozen_visited,
-                path_revealed=tuple(path_list[:k]),
-                path_head=None if is_done else path_list[k - 1],
-                total_visited=len(frozen_visited),
-                path_total=len(path_list),
+                frontier=frozenset(frontier),
+                current=frozenset({step.current}),
             )
         )
 
+    final_phase: Literal["solved", "failed"] = (
+        "solved" if isinstance(trace.path, list) else "failed"
+    )
+    final_path = frozenset(trace.path) if isinstance(trace.path, list) else frozenset()
+    timeline.append(
+        MazeFrameState.with_defaults(
+            final_phase, visited=frozenset(visited), path=final_path
+        )
+    )
     return timeline
-
-
-def _frame_from_revealed(
-    path: PathResult | None, revealed_steps: int | None
-) -> MazeFrameState:
-    """Build a MazeFrameState for direct path-only rendering."""
-    if not isinstance(path, list):
-        return MazeFrameState.with_defaults("failed" if path == -1 else "ready")
-
-    limit = (
-        len(path) if revealed_steps is None else max(0, min(revealed_steps, len(path)))
-    )
-    revealed_slice = tuple(path[:limit])
-    is_done = len(path) > 0 and limit >= len(path)
-    return MazeFrameState.with_defaults(
-        "solved" if is_done else ("tracing" if limit > 0 else "ready"),
-        path_revealed=revealed_slice,
-        path_head=revealed_slice[-1] if 0 < limit < len(path) else None,
-        path_total=len(path),
-    )
 
 
 _CELL_TOKENS: dict[str, tuple[str, str | None]] = {
     "wall": ("██", "bright_black"),
     "empty": ("  ", None),
     "start": ("SS", "bold black on green"),
-    "start_active": ("SS", "bold black on bright_green"),
     "exit": ("EE", "bold white on red"),
-    "exit_frontier": ("EE", "bold white on magenta"),
-    "exit_current": ("EE", "bold black on bright_yellow"),
     "exit_solved": ("EE", "bold black on bright_green"),
-    "head": ("▓▓", "bold bright_yellow"),
-    "path": ("▒▒", "bold bright_cyan"),
-    "path_solved": ("▒▒", "bold bright_green"),
     "current": ("▓▓", "bold bright_yellow"),
     "frontier": ("▒▒", "bold magenta"),
     "visited": ("░░", "blue"),
     "visited_failed": ("░░", "dim red"),
+    "path": ("▒▒", "bold bright_green"),
 }
 
 _PANEL_BORDER_STYLES: dict[str, str] = {
     "ready": "bright_black",
     "searching": "yellow",
-    "tracing": "cyan",
     "solved": "green",
     "failed": "red",
 }
 
-_MODE_LABELS: dict[AnimationMode, str] = {
-    "bfs": "BFS (node)",
-    "wave": "BFS (wave)",
-    "path": "Path only",
-}
-
-_BFS_LEGEND: tuple[tuple[str, str], ...] = (
+_LEGEND_ENTRIES: tuple[tuple[str, str], ...] = (
     ("start", "Start"),
     ("exit", "Exit"),
     ("wall", "Wall"),
     ("current", "Current"),
     ("frontier", "Queue"),
     ("visited", "Visited"),
-    ("path_solved", "Path"),
+    ("path", "Path"),
 )
 
-_LEGEND_ENTRIES: dict[AnimationMode, tuple[tuple[str, str], ...]] = {
-    "path": (
-        ("start", "Start"),
-        ("exit", "Exit"),
-        ("wall", "Wall"),
-        ("head", "Current"),
-        ("path", "Path"),
-        ("path_solved", "Solved"),
-    ),
-    "bfs": _BFS_LEGEND,
-    "wave": _BFS_LEGEND,
-}
 
-
-def _resolve_exit_key(coord: Coord, state: MazeFrameState) -> str:
-    """Choose the token key for the exit cell `'E'`."""
-    if state.phase == "solved":
-        return "exit_solved"
-    if coord in state.current:
-        return "exit_current"
-    if coord in state.frontier:
-        return "exit_frontier"
-    return "exit"
-
-
-def _resolve_cell_key(
-    cell: str,
-    coord: Coord,
-    state: MazeFrameState,
-    path_set: set[Coord],
-) -> str:
+def _resolve_cell_key(cell: str, coord: Coord, state: MazeFrameState) -> str:
     """Map a grid cell and frame state to a key in `_CELL_TOKENS`."""
     if cell == "#":
         return "wall"
     if cell == "S":
-        active_start = coord in path_set or coord in state.visited
-        return "start_active" if active_start else "start"
+        return "start"
     if cell == "E":
-        return _resolve_exit_key(coord, state)
+        return "exit_solved" if state.phase == "solved" else "exit"
 
     overlays = (
-        (coord == state.path_head, "head"),
-        (coord in path_set, "path_solved" if state.phase == "solved" else "path"),
+        (coord in state.path, "path"),
         (coord in state.current, "current"),
         (coord in state.frontier, "frontier"),
         (
@@ -459,80 +322,53 @@ def _resolve_cell_key(
     return "empty"
 
 
-def _format_panel_subtitle(frame: MazeFrameState) -> str:
+def _format_panel_subtitle(frame: MazeFrameState, path: PathResult) -> str:
     """Format the panel subtitle string for the current frame phase."""
-    step_count = max(frame.path_total - 1, 0)
+    step_count = len(path) - 1 if isinstance(path, list) else 0
+    visited_count = len(frame.visited)
     formatters = {
         "ready": lambda: (
             f"[dim]Ready ({step_count} steps)[/]"
-            if frame.path_total > 0
-            else "[dim]Ready (no exit)[/]"
+            if isinstance(path, list)
+            else "[dim]Ready[/]"
         ),
-        "searching": lambda: (
-            f"[yellow]BFS {frame.total_visited} · Q:{frame.queue_size}[/]"
-        ),
-        "tracing": lambda: (
-            f"[cyan]Path {len(frame.path_revealed)}/{frame.path_total}[/]"
-        ),
-        "solved": lambda: (
-            f"[bold green]{step_count} steps · {frame.total_visited} vis[/]"
-            if frame.total_visited > 0
-            else f"[bold green]Solved ({step_count} steps)[/]"
-        ),
-        "failed": lambda: (
-            f"[bold red]No path · {frame.total_visited} vis[/]"
-            if frame.total_visited > 0
-            else "[bold red]No path (-1)[/]"
-        ),
+        "searching": lambda: f"[yellow]BFS {visited_count} · Q:{len(frame.frontier)}[/]",
+        "solved": lambda: f"[bold green]{step_count} steps · {visited_count} vis[/]",
+        "failed": lambda: f"[bold red]No path · {visited_count} vis[/]",
     }
     return formatters[frame.phase]()
 
 
-def _build_legend(mode: AnimationMode) -> Text:
-    """Build the footer legend from `_CELL_TOKENS` for the active mode."""
+def _build_legend() -> Text:
+    """Build the footer legend from `_CELL_TOKENS`."""
     legend = Text()
-    entries = _LEGEND_ENTRIES[mode]
-    for idx, (token_key, label) in enumerate(entries):
+    for idx, (token_key, label) in enumerate(_LEGEND_ENTRIES):
         glyph, style = _CELL_TOKENS[token_key]
         legend.append(glyph, style=style)
-        suffix = f" {label}" if idx == len(entries) - 1 else f" {label}  "
+        suffix = f" {label}" if idx == len(_LEGEND_ENTRIES) - 1 else f" {label}  "
         legend.append(suffix, style="dim")
     return legend
 
 
-def render_rich_maze(
-    grid: Grid,
-    path: PathResult | None = None,
-    revealed_steps: int | None = None,
-    frame: MazeFrameState | None = None,
-) -> Text:
-    """
-    Render a maze as styled Rich Text from either a `MazeFrameState` (BFS + path)
-    or a simple `path` / `revealed_steps` pair.
-    """
-    state = frame if frame is not None else _frame_from_revealed(path, revealed_steps)
-    path_set = set(state.path_revealed)
-
+def render_rich_maze(grid: Grid, state: MazeFrameState) -> Text:
+    """Render a maze as styled Rich Text for the given `MazeFrameState`."""
     text = Text()
     last_row = len(grid) - 1
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
-            token_key = _resolve_cell_key(cell, (r, c), state, path_set)
-            glyph, style = _CELL_TOKENS[token_key]
+            glyph, style = _CELL_TOKENS[_resolve_cell_key(cell, (r, c), state)]
             text.append(glyph, style=style)
         if r < last_row:
             text.append("\n")
-
     return text
 
 
 def _build_maze_panel(item: MazeItem, frame: MazeFrameState) -> Panel:
-    """Build a Rich Panel for a single maze at the given `MazeFrameState`."""
-    body = render_rich_maze(item.grid, item.path, frame=frame)
+    """Build a Rich Panel for a single maze at `frame`."""
     return Panel(
-        Align.center(body),
+        Align.center(render_rich_maze(item.grid, frame)),
         title=f"[bold]{item.title}[/]",
-        subtitle=_format_panel_subtitle(frame),
+        subtitle=_format_panel_subtitle(frame, item.trace.path),
         border_style=_PANEL_BORDER_STYLES[frame.phase],
         padding=(0, 1),
     )
@@ -540,116 +376,60 @@ def _build_maze_panel(item: MazeItem, frame: MazeFrameState) -> Panel:
 
 def build_maze_grid_renderable(
     items: Sequence[MazeItem],
+    timelines: Sequence[Sequence[MazeFrameState]],
     step: int,
     speed: float,
     max_steps: int,
-    rows: int = 3,
-    cols: int = 3,
-    timelines: Sequence[Sequence[MazeFrameState]] | None = None,
-    mode: AnimationMode = "bfs",
 ) -> Group:
-    """Compose the header, rows x cols maze grid, and legend into one renderable."""
-    capacity = rows * cols
-    visible_items = list(items[:capacity])
-    resolved_timelines = (
-        list(timelines[:capacity])
-        if timelines is not None
-        else [build_maze_timeline(item, mode=mode) for item in visible_items]
-    )
-
-    frames = [tl[min(step, len(tl) - 1)] for tl in resolved_timelines]
-    finished_count = sum(1 for frame in frames if frame.phase in ("solved", "failed"))
+    """Compose the header, 3x3 maze grid, and legend into one renderable."""
+    frames = [tl[min(step, len(tl) - 1)] for tl in timelines]
+    done = sum(1 for frame in frames if frame.phase in ("solved", "failed"))
 
     header = Text.assemble(
-        ("Maze Algorithm Playback", "bold white"),
-        ("  •  ", "dim"),
-        (f"Mode: {_MODE_LABELS[mode]}", "bold magenta"),
+        ("Maze BFS Playback", "bold white"),
         ("  •  ", "dim"),
         (f"Speed: {speed:g} sq/s", "bold cyan"),
         ("  •  ", "dim"),
         (f"Frame: {min(step, max_steps)}/{max_steps}", "bold yellow"),
         ("  •  ", "dim"),
-        (f"Done: {finished_count}/{len(visible_items)}", "bold green"),
+        (f"Done: {done}/{len(items)}", "bold green"),
     )
 
     grid_table = Table.grid(padding=(0, 1))
-    for _ in range(cols):
+    for _ in range(3):
         grid_table.add_column(justify="center")
 
-    for r in range(rows):
-        row_panels: list[Panel] = []
-        for c in range(cols):
-            idx = r * cols + c
-            if idx < len(visible_items):
-                row_panels.append(_build_maze_panel(visible_items[idx], frames[idx]))
-            else:
-                row_panels.append(
-                    Panel(Text("Empty", style="dim"), border_style="bright_black")
-                )
-        grid_table.add_row(*row_panels)
+    for r in range(3):
+        row_panels = [
+            _build_maze_panel(items[r * 3 + c], frames[r * 3 + c])
+            for c in range(3)
+            if r * 3 + c < len(items)
+        ]
+        if row_panels:
+            grid_table.add_row(*row_panels)
 
-    return Group(Align.center(header), grid_table, Align.center(_build_legend(mode)))
+    return Group(Align.center(header), grid_table, Align.center(_build_legend()))
 
 
 def animate_maze_grid(
     items: Sequence[MazeItem],
     speed: float = 8.0,
-    rows: int = 3,
-    cols: int = 3,
-    screen: bool = False,
     console: Console | None = None,
-    mode: AnimationMode = "bfs",
 ) -> None:
-    """
-    Animate maze search/solution steps in a rows x cols terminal grid.
-
-    Args:
-        items: Mazes paired with their paths and optional BFS traces.
-        speed: Playback rate in frames per second (must be > 0).
-        rows: Number of grid rows (default 3).
-        cols: Number of grid columns (default 3).
-        screen: Use terminal alternate screen buffer if True.
-        console: Optional Rich Console instance.
-        mode: Animation mode: 'bfs' (node-by-node), 'wave' (by depth), or 'path' (solution only).
-    """
+    """Animate BFS exploration across a 3x3 terminal grid."""
     if speed <= 0:
         raise ValueError("speed must be greater than 0")
 
-    capacity = rows * cols
-    visible = list(items[:capacity])
-    timelines = [build_maze_timeline(item, mode=mode) for item in visible]
+    visible = list(items[:9])
+    timelines = [build_maze_timeline(item) for item in visible]
     max_steps = max((len(tl) - 1 for tl in timelines), default=0)
     delay = 1.0 / speed
     refresh_rate = max(10, min(60, int(speed) + 4))
 
-    initial = build_maze_grid_renderable(
-        visible,
-        0,
-        speed,
-        max_steps,
-        rows=rows,
-        cols=cols,
-        timelines=timelines,
-        mode=mode,
-    )
-    with Live(
-        initial,
-        console=console,
-        refresh_per_second=refresh_rate,
-        screen=screen,
-    ) as live:
-        for step in range(max_steps + 1):
+    initial = build_maze_grid_renderable(visible, timelines, 0, speed, max_steps)
+    with Live(initial, console=console, refresh_per_second=refresh_rate) as live:
+        for step in range(1, max_steps + 1):
+            time.sleep(delay)
             live.update(
-                build_maze_grid_renderable(
-                    visible,
-                    step,
-                    speed,
-                    max_steps,
-                    rows=rows,
-                    cols=cols,
-                    timelines=timelines,
-                    mode=mode,
-                )
+                build_maze_grid_renderable(visible, timelines, step, speed, max_steps)
             )
-            if step < max_steps:
-                time.sleep(delay)
