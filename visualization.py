@@ -8,12 +8,10 @@ NOTE: Current implementation is a mock scaffold for the project structure
 and notebook preview.
 """
 
-from __future__ import annotations
-
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal
 
 from rich.align import Align
 from rich.console import Console, Group
@@ -24,10 +22,10 @@ from rich.text import Text
 
 from pathfinder import BFSStep, SearchTrace
 
-Grid: TypeAlias = list[list[str]]
-Coord: TypeAlias = tuple[int, int]
-PathResult: TypeAlias = list[Coord] | int
-AnimationMode: TypeAlias = Literal["bfs", "wave", "path"]
+type Grid = list[list[str]]
+type Coord = tuple[int, int]
+type PathResult = list[Coord] | int
+type AnimationMode = Literal["bfs", "wave", "path"]
 
 
 def render_unicode(grid: Grid, path: PathResult | None = None) -> str:

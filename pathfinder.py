@@ -7,17 +7,14 @@ Output contract:
 - -1 if there is no exit / no valid path exists.
 """
 
-from __future__ import annotations
-
 from collections import deque
 from dataclasses import dataclass
-from typing import TypeAlias
 
 from parser import find_endpoints
 
-Grid: TypeAlias = list[list[str]]
-Coord: TypeAlias = tuple[int, int]
-PathResult: TypeAlias = list[Coord] | int
+type Grid = list[list[str]]
+type Coord = tuple[int, int]
+type PathResult = list[Coord] | int
 
 
 @dataclass(frozen=True)

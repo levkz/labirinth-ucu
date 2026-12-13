@@ -8,11 +8,7 @@ NOTE: Current implementation is a mock scaffold returning deterministic
 sample mazes for testing and demonstration.
 """
 
-from __future__ import annotations
-
-from typing import TypeAlias
-
-Grid: TypeAlias = list[list[str]]
+type Grid = list[list[str]]
 
 
 def generate_maze(

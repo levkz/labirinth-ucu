@@ -9,14 +9,11 @@ NOTE: Current implementation is a mock scaffold for project setup and
 interim demonstration.
 """
 
-from __future__ import annotations
-
 import csv
 from pathlib import Path
-from typing import TypeAlias
 
-Grid: TypeAlias = list[list[str]]
-Coord: TypeAlias = tuple[int, int]
+type Grid = list[list[str]]
+type Coord = tuple[int, int]
 
 WALL = "#"
 EMPTY = "."

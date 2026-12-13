@@ -1,7 +1,5 @@
 """Terminal 3x3 maze solution animator built with Rich."""
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
