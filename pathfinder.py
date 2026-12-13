@@ -76,6 +76,55 @@ def _reconstruct_path(
     return path
 
 
+def _run_bfs(
+    grid: Grid,
+    start: Coord | None,
+    end: Coord | None,
+    record_trace: bool,
+) -> SearchTrace:
+    """Execute BFS from `start` to `end`, optionally recording expansion steps."""
+    endpoints = _resolve_valid_endpoints(grid, start, end)
+    if endpoints is None:
+        return SearchTrace(start=start, steps=[], path=-1)
+
+    start, end = endpoints
+    rows, cols = len(grid), len(grid[0])
+    previous: list[list[Coord | None]] = [[None] * cols for _ in range(rows)]
+    previous[start[0]][start[1]] = start
+    queue = deque([start])
+    steps: list[BFSStep] = []
+
+    while queue:
+        current = queue.popleft()
+        if current == end:
+            if record_trace:
+                steps.append(BFSStep(current=current, discovered=()))
+            break
+
+        r, c = current
+        discovered: list[Coord] = []
+        for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+            if (
+                0 <= nr < rows
+                and 0 <= nc < cols
+                and grid[nr][nc] != "#"
+                and previous[nr][nc] is None
+            ):
+                neighbor = (nr, nc)
+                previous[nr][nc] = current
+                queue.append(neighbor)
+                if record_trace:
+                    discovered.append(neighbor)
+
+        if record_trace:
+            steps.append(BFSStep(current=current, discovered=tuple(discovered)))
+
+    path: PathResult = (
+        -1 if previous[end[0]][end[1]] is None else _reconstruct_path(previous, start, end)
+    )
+    return SearchTrace(start=start, steps=steps, path=path)
+
+
 def find_shortest_path(
     grid: Grid,
     start: Coord | None = None,
@@ -92,36 +141,7 @@ def find_shortest_path(
     Returns:
         List of (row, col) tuples for the shortest path, or -1 if unreachable.
     """
-    endpoints = _resolve_valid_endpoints(grid, start, end)
-    if endpoints is None:
-        return -1
-
-    start, end = endpoints
-    rows, cols = len(grid), len(grid[0])
-    previous: list[list[Coord | None]] = [[None] * cols for _ in range(rows)]
-    previous[start[0]][start[1]] = start
-    queue = deque([start])
-
-    while queue:
-        current = queue.popleft()
-        if current == end:
-            break
-
-        r, c = current
-        for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
-            if (
-                0 <= nr < rows
-                and 0 <= nc < cols
-                and grid[nr][nc] != "#"
-                and previous[nr][nc] is None
-            ):
-                previous[nr][nc] = current
-                queue.append((nr, nc))
-
-    if previous[end[0]][end[1]] is None:
-        return -1
-
-    return _reconstruct_path(previous, start, end)
+    return _run_bfs(grid, start, end, record_trace=False).path
 
 
 def trace_shortest_path(
@@ -130,40 +150,4 @@ def trace_shortest_path(
     end: Coord | None = None,
 ) -> SearchTrace:
     """Run BFS and return recorded expansions alongside the shortest path."""
-    endpoints = _resolve_valid_endpoints(grid, start, end)
-    if endpoints is None:
-        return SearchTrace(start=start, steps=[], path=-1)
-
-    start, end = endpoints
-    rows, cols = len(grid), len(grid[0])
-    previous: list[list[Coord | None]] = [[None] * cols for _ in range(rows)]
-    previous[start[0]][start[1]] = start
-    queue = deque([start])
-    steps: list[BFSStep] = []
-
-    while queue:
-        current = queue.popleft()
-        if current == end:
-            steps.append(BFSStep(current=current, discovered=()))
-            break
-
-        r, c = current
-        discovered: list[Coord] = []
-        for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
-            if (
-                0 <= nr < rows
-                and 0 <= nc < cols
-                and grid[nr][nc] != "#"
-                and previous[nr][nc] is None
-            ):
-                neighbor = (nr, nc)
-                previous[nr][nc] = current
-                discovered.append(neighbor)
-                queue.append(neighbor)
-
-        steps.append(BFSStep(current=current, discovered=tuple(discovered)))
-
-    path: PathResult = (
-        -1 if previous[end[0]][end[1]] is None else _reconstruct_path(previous, start, end)
-    )
-    return SearchTrace(start=start, steps=steps, path=path)
+    return _run_bfs(grid, start, end, record_trace=True)

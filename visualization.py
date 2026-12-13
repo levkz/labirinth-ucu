@@ -9,7 +9,6 @@ and notebook preview.
 """
 
 import time
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Self
 
@@ -17,7 +16,6 @@ from rich.align import Align
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
-from rich.table import Table
 from rich.text import Text
 
 from pathfinder import SearchTrace
@@ -201,17 +199,8 @@ def plot_benchmarks(results: list[dict[str, Any]]) -> None:
 
 
 @dataclass(frozen=True)
-class MazeItem:
-    """Container pairing a maze grid with its display title and BFS trace."""
-
-    title: str
-    grid: Grid
-    trace: SearchTrace
-
-
-@dataclass(frozen=True)
 class MazeFrameState:
-    """Visual state of a single maze at one animation frame."""
+    """Visual state of a maze at one animation frame."""
 
     phase: Literal["ready", "searching", "solved", "failed"]
     visited: frozenset[Coord] = frozenset()
@@ -235,9 +224,8 @@ class MazeFrameState:
         )
 
 
-def build_maze_timeline(item: MazeItem) -> list[MazeFrameState]:
-    """Precompute the sequence of BFS frames for a single maze."""
-    trace = item.trace
+def build_maze_timeline(trace: SearchTrace) -> list[MazeFrameState]:
+    """Precompute the sequence of BFS frames for a single `SearchTrace`."""
     timeline: list[MazeFrameState] = [MazeFrameState.with_defaults("ready")]
     visited: set[Coord] = set()
     frontier: set[Coord] = {trace.start} if trace.start is not None else set()
@@ -298,45 +286,45 @@ _LEGEND_ENTRIES: tuple[tuple[str, str], ...] = (
 )
 
 
+_STATIC_CELL_KEYS: dict[str, str] = {
+    "#": "wall",
+    "S": "start",
+}
+
+_SUBTITLE_TEMPLATES: dict[str, str] = {
+    "ready": "[dim]Ready ({steps} steps)[/]",
+    "searching": "[yellow]BFS {visited} · Q:{queue}[/]",
+    "solved": "[bold green]{steps} steps · {visited} vis[/]",
+    "failed": "[bold red]No path · {visited} vis[/]",
+}
+
+
 def _resolve_cell_key(cell: str, coord: Coord, state: MazeFrameState) -> str:
     """Map a grid cell and frame state to a key in `_CELL_TOKENS`."""
-    if cell == "#":
-        return "wall"
-    if cell == "S":
-        return "start"
+    if cell in _STATIC_CELL_KEYS:
+        return _STATIC_CELL_KEYS[cell]
     if cell == "E":
         return "exit_solved" if state.phase == "solved" else "exit"
-
-    overlays = (
-        (coord in state.path, "path"),
-        (coord in state.current, "current"),
-        (coord in state.frontier, "frontier"),
-        (
-            coord in state.visited,
-            "visited_failed" if state.phase == "failed" else "visited",
-        ),
-    )
-    for matches, token_key in overlays:
-        if matches:
-            return token_key
+    if coord in state.path:
+        return "path"
+    if coord in state.current:
+        return "current"
+    if coord in state.frontier:
+        return "frontier"
+    if coord in state.visited:
+        return "visited_failed" if state.phase == "failed" else "visited"
     return "empty"
 
 
 def _format_panel_subtitle(frame: MazeFrameState, path: PathResult) -> str:
     """Format the panel subtitle string for the current frame phase."""
-    step_count = len(path) - 1 if isinstance(path, list) else 0
-    visited_count = len(frame.visited)
-    formatters = {
-        "ready": lambda: (
-            f"[dim]Ready ({step_count} steps)[/]"
-            if isinstance(path, list)
-            else "[dim]Ready[/]"
-        ),
-        "searching": lambda: f"[yellow]BFS {visited_count} · Q:{len(frame.frontier)}[/]",
-        "solved": lambda: f"[bold green]{step_count} steps · {visited_count} vis[/]",
-        "failed": lambda: f"[bold red]No path · {visited_count} vis[/]",
-    }
-    return formatters[frame.phase]()
+    if frame.phase == "ready" and not isinstance(path, list):
+        return "[dim]Ready[/]"
+    return _SUBTITLE_TEMPLATES[frame.phase].format(
+        steps=len(path) - 1 if isinstance(path, list) else 0,
+        visited=len(frame.visited),
+        queue=len(frame.frontier),
+    )
 
 
 def _build_legend() -> Text:
@@ -348,6 +336,9 @@ def _build_legend() -> Text:
         suffix = f" {label}" if idx == len(_LEGEND_ENTRIES) - 1 else f" {label}  "
         legend.append(suffix, style="dim")
     return legend
+
+
+_LEGEND = _build_legend()
 
 
 def render_rich_maze(grid: Grid, state: MazeFrameState) -> Text:
@@ -363,73 +354,55 @@ def render_rich_maze(grid: Grid, state: MazeFrameState) -> Text:
     return text
 
 
-def _build_maze_panel(item: MazeItem, frame: MazeFrameState) -> Panel:
-    """Build a Rich Panel for a single maze at `frame`."""
-    return Panel(
-        Align.center(render_rich_maze(item.grid, frame)),
-        title=f"[bold]{item.title}[/]",
-        subtitle=_format_panel_subtitle(frame, item.trace.path),
-        border_style=_PANEL_BORDER_STYLES[frame.phase],
-        padding=(0, 1),
-    )
-
-
-def build_maze_grid_renderable(
-    items: Sequence[MazeItem],
-    timelines: Sequence[Sequence[MazeFrameState]],
+def build_maze_renderable(
+    grid: Grid,
+    path: PathResult,
+    frame: MazeFrameState,
     step: int,
-    speed: float,
     max_steps: int,
+    speed: float,
+    title: str,
 ) -> Group:
-    """Compose the header, 3x3 maze grid, and legend into one renderable."""
-    frames = [tl[min(step, len(tl) - 1)] for tl in timelines]
-    done = sum(1 for frame in frames if frame.phase in ("solved", "failed"))
-
+    """Compose the header, maze panel, and legend into one renderable."""
     header = Text.assemble(
         ("Maze BFS Playback", "bold white"),
         ("  •  ", "dim"),
         (f"Speed: {speed:g} sq/s", "bold cyan"),
         ("  •  ", "dim"),
-        (f"Frame: {min(step, max_steps)}/{max_steps}", "bold yellow"),
-        ("  •  ", "dim"),
-        (f"Done: {done}/{len(items)}", "bold green"),
+        (f"Frame: {step}/{max_steps}", "bold yellow"),
     )
-
-    grid_table = Table.grid(padding=(0, 1))
-    for _ in range(3):
-        grid_table.add_column(justify="center")
-
-    for r in range(3):
-        row_panels = [
-            _build_maze_panel(items[r * 3 + c], frames[r * 3 + c])
-            for c in range(3)
-            if r * 3 + c < len(items)
-        ]
-        if row_panels:
-            grid_table.add_row(*row_panels)
-
-    return Group(Align.center(header), grid_table, Align.center(_build_legend()))
+    panel = Panel(
+        Align.center(render_rich_maze(grid, frame)),
+        title=f"[bold]{title}[/]",
+        subtitle=_format_panel_subtitle(frame, path),
+        border_style=_PANEL_BORDER_STYLES[frame.phase],
+        padding=(0, 1),
+    )
+    return Group(Align.center(header), Align.center(panel), Align.center(_LEGEND))
 
 
-def animate_maze_grid(
-    items: Sequence[MazeItem],
+def animate_maze(
+    grid: Grid,
+    trace: SearchTrace,
     speed: float = 8.0,
+    title: str = "Maze BFS",
     console: Console | None = None,
 ) -> None:
-    """Animate BFS exploration across a 3x3 terminal grid."""
+    """Animate BFS exploration for a single maze in the terminal."""
     if speed <= 0:
         raise ValueError("speed must be greater than 0")
 
-    visible = list(items[:9])
-    timelines = [build_maze_timeline(item) for item in visible]
-    max_steps = max((len(tl) - 1 for tl in timelines), default=0)
+    timeline = build_maze_timeline(trace)
+    max_steps = len(timeline) - 1
     delay = 1.0 / speed
     refresh_rate = max(10, min(60, int(speed) + 4))
 
-    initial = build_maze_grid_renderable(visible, timelines, 0, speed, max_steps)
+    initial = build_maze_renderable(grid, trace.path, timeline[0], 0, max_steps, speed, title)
     with Live(initial, console=console, refresh_per_second=refresh_rate) as live:
         for step in range(1, max_steps + 1):
             time.sleep(delay)
             live.update(
-                build_maze_grid_renderable(visible, timelines, step, speed, max_steps)
+                build_maze_renderable(
+                    grid, trace.path, timeline[step], step, max_steps, speed, title
+                )
             )

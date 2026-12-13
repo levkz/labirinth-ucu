@@ -1,14 +1,16 @@
-"""Terminal 3x3 maze BFS animator built with Rich."""
+"""Terminal maze BFS animator built with Rich."""
 
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
+import random
 
+from generator import generate_maze
 from maze_io import read_maze
 from pathfinder import trace_shortest_path
-from visualization import MazeItem, animate_maze_grid
+from visualization import animate_maze
 
-SAMPLE_MAZE_DIR = Path(__file__).with_name("sample_mazes")
+DEFAULT_MAZE_FILE = Path(__file__).with_name("sample_mazes") / "01_corridor.txt"
 
 
 def _positive_float(value: str) -> float:
@@ -22,27 +24,41 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
-def load_maze_items(
-    inputs: Sequence[str] | None = None,
-    count: int = 9,
-    sample_dir: str | Path = SAMPLE_MAZE_DIR,
-) -> list[MazeItem]:
-    """Load and trace up to `count` mazes from CLI inputs and `sample_dir`."""
-    paths = [Path(raw) for raw in (inputs or ())]
-    if len(paths) < count:
-        paths.extend(sorted(Path(sample_dir).glob("*.txt"))[: count - len(paths)])
+def _parse_size(value: str) -> tuple[int, int]:
+    """Parse 'NxM' or 'N' into (rows, cols) with minimum 5x5."""
+    parts = value.lower().split("x")
+    try:
+        rows = int(parts[0])
+        cols = int(parts[1]) if len(parts) == 2 else rows
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"size should be NxM (e.g. 11x15), not {value!r}") from exc
+    if len(parts) > 2 or rows < 5 or cols < 5:
+        raise argparse.ArgumentTypeError(f"size dimensions must be at least 5x5: {value!r}")
+    return rows, cols
 
-    return [
-        MazeItem(title=p.stem, grid=(grid := read_maze(str(p))), trace=trace_shortest_path(grid))
-        for p in paths[:count]
-    ]
+
+def load_maze(
+    input_path: str | None = None,
+    generate_size: tuple[int, int] | None = None,
+    seed: int | None = None,
+) -> tuple[str, list[list[str]]]:
+    """Load a single maze from generator or file."""
+    if generate_size is not None:
+        rows, cols = generate_size
+        if seed is not None:
+            random.seed(seed)
+        grid = generate_maze(rows, cols)
+        return f"Generated {len(grid)}x{len(grid[0])}", grid
+
+    path_obj = Path(input_path) if input_path else DEFAULT_MAZE_FILE
+    return path_obj.stem, read_maze(str(path_obj))
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Create the CLI argument parser for the 3x3 maze animator."""
+    """Create the CLI argument parser for the maze animator."""
     parser = argparse.ArgumentParser(
         prog="animate-mazes",
-        description="Animate BFS exploration across a 3x3 terminal grid.",
+        description="Animate BFS exploration for a generated n x m maze or input file.",
     )
     parser.add_argument(
         "-s",
@@ -51,20 +67,36 @@ def build_parser() -> argparse.ArgumentParser:
         default=8.0,
         help="animation frames per second (default: 8.0)",
     )
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "-g",
+        "--generate",
+        nargs="?",
+        const=(7, 11),
+        type=_parse_size,
+        metavar="NxM",
+        help="generate and animate an n x m maze (default: 7x11)",
+    )
+    source.add_argument(
         "-i",
-        "--inputs",
-        nargs="+",
+        "--input",
         metavar="FILE",
-        help="optional .csv or .txt maze files to display (up to 9; remaining slots use sample_mazes/)",
+        help="animate a .csv or .txt maze file",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="optional random seed for --generate",
     )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the 3x3 terminal maze visualization program."""
+    """Run the terminal maze visualization program."""
     args = build_parser().parse_args(argv)
-    animate_maze_grid(load_maze_items(inputs=args.inputs), speed=args.speed)
+    title, grid = load_maze(input_path=args.input, generate_size=args.generate, seed=args.seed)
+    animate_maze(grid, trace_shortest_path(grid), speed=args.speed, title=title)
     return 0
 
 
