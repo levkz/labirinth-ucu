@@ -369,6 +369,138 @@ def _frame_from_revealed(path: PathResult | None, revealed_steps: int | None) ->
     )
 
 
+_CELL_TOKENS: dict[str, tuple[str, str | None]] = {
+    "wall": ("██", "bright_black"),
+    "empty": ("  ", None),
+    "start": ("SS", "bold black on green"),
+    "start_active": ("SS", "bold black on bright_green"),
+    "exit": ("EE", "bold white on red"),
+    "exit_frontier": ("EE", "bold white on magenta"),
+    "exit_current": ("EE", "bold black on bright_yellow"),
+    "exit_solved": ("EE", "bold black on bright_green"),
+    "head": ("▓▓", "bold bright_yellow"),
+    "path": ("▒▒", "bold bright_cyan"),
+    "path_solved": ("▒▒", "bold bright_green"),
+    "current": ("▓▓", "bold bright_yellow"),
+    "frontier": ("▒▒", "bold magenta"),
+    "visited": ("░░", "blue"),
+    "visited_failed": ("░░", "dim red"),
+}
+
+_PANEL_BORDER_STYLES: dict[str, str] = {
+    "ready": "bright_black",
+    "searching": "yellow",
+    "tracing": "cyan",
+    "solved": "green",
+    "failed": "red",
+}
+
+_MODE_LABELS: dict[AnimationMode, str] = {
+    "bfs": "BFS (node)",
+    "wave": "BFS (wave)",
+    "path": "Path only",
+}
+
+_BFS_LEGEND: tuple[tuple[str, str], ...] = (
+    ("start", "Start"),
+    ("exit", "Exit"),
+    ("wall", "Wall"),
+    ("current", "Current"),
+    ("frontier", "Queue"),
+    ("visited", "Visited"),
+    ("path_solved", "Path"),
+)
+
+_LEGEND_ENTRIES: dict[AnimationMode, tuple[tuple[str, str], ...]] = {
+    "path": (
+        ("start", "Start"),
+        ("exit", "Exit"),
+        ("wall", "Wall"),
+        ("head", "Current"),
+        ("path", "Path"),
+        ("path_solved", "Solved"),
+    ),
+    "bfs": _BFS_LEGEND,
+    "wave": _BFS_LEGEND,
+}
+
+
+def _resolve_exit_key(coord: Coord, state: MazeFrameState) -> str:
+    """Choose the token key for the exit cell `'E'`."""
+    if state.phase == "solved":
+        return "exit_solved"
+    if coord in state.current:
+        return "exit_current"
+    if coord in state.frontier:
+        return "exit_frontier"
+    return "exit"
+
+
+def _resolve_cell_key(
+    cell: str,
+    coord: Coord,
+    state: MazeFrameState,
+    path_set: set[Coord],
+) -> str:
+    """Map a grid cell and frame state to a key in `_CELL_TOKENS`."""
+    if cell == "#":
+        return "wall"
+    if cell == "S":
+        active_start = coord in path_set or coord in state.visited
+        return "start_active" if active_start else "start"
+    if cell == "E":
+        return _resolve_exit_key(coord, state)
+
+    overlays = (
+        (coord == state.path_head, "head"),
+        (coord in path_set, "path_solved" if state.phase == "solved" else "path"),
+        (coord in state.current, "current"),
+        (coord in state.frontier, "frontier"),
+        (coord in state.visited, "visited_failed" if state.phase == "failed" else "visited"),
+    )
+    for matches, token_key in overlays:
+        if matches:
+            return token_key
+    return "empty"
+
+
+def _format_panel_subtitle(frame: MazeFrameState) -> str:
+    """Format the panel subtitle string for the current frame phase."""
+    step_count = max(frame.path_total - 1, 0)
+    formatters = {
+        "ready": lambda: (
+            f"[dim]Ready ({step_count} steps)[/]"
+            if frame.path_total > 0
+            else "[dim]Ready (no exit)[/]"
+        ),
+        "searching": lambda: f"[yellow]BFS {frame.total_visited} · Q:{frame.queue_size}[/]",
+        "tracing": lambda: f"[cyan]Path {len(frame.path_revealed)}/{frame.path_total}[/]",
+        "solved": lambda: (
+            f"[bold green]{step_count} steps · {frame.total_visited} vis[/]"
+            if frame.total_visited > 0
+            else f"[bold green]Solved ({step_count} steps)[/]"
+        ),
+        "failed": lambda: (
+            f"[bold red]No path · {frame.total_visited} vis[/]"
+            if frame.total_visited > 0
+            else "[bold red]No path (-1)[/]"
+        ),
+    }
+    return formatters[frame.phase]()
+
+
+def _build_legend(mode: AnimationMode) -> Text:
+    """Build the footer legend from `_CELL_TOKENS` for the active mode."""
+    legend = Text()
+    entries = _LEGEND_ENTRIES[mode]
+    for idx, (token_key, label) in enumerate(entries):
+        glyph, style = _CELL_TOKENS[token_key]
+        legend.append(glyph, style=style)
+        suffix = f" {label}" if idx == len(entries) - 1 else f" {label}  "
+        legend.append(suffix, style="dim")
+    return legend
+
+
 def render_rich_maze(
     grid: Grid,
     path: PathResult | None = None,
@@ -381,43 +513,14 @@ def render_rich_maze(
     """
     state = frame if frame is not None else _frame_from_revealed(path, revealed_steps)
     path_set = set(state.path_revealed)
-    solved = state.phase == "solved"
-    failed = state.phase == "failed"
 
     text = Text()
     last_row = len(grid) - 1
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
-            coord = (r, c)
-            if cell == "#":
-                text.append("██", style="bright_black")
-            elif cell == "S":
-                active_start = coord in path_set or coord in state.visited
-                style = "bold black on bright_green" if active_start else "bold black on green"
-                text.append("SS", style=style)
-            elif cell == "E":
-                if solved:
-                    style = "bold black on bright_green"
-                elif coord in state.current:
-                    style = "bold black on bright_yellow"
-                elif coord in state.frontier:
-                    style = "bold white on magenta"
-                else:
-                    style = "bold white on red"
-                text.append("EE", style=style)
-            elif coord == state.path_head:
-                text.append("▓▓", style="bold bright_yellow")
-            elif coord in path_set:
-                style = "bold bright_green" if solved else "bold bright_cyan"
-                text.append("▒▒", style=style)
-            elif coord in state.current:
-                text.append("▓▓", style="bold bright_yellow")
-            elif coord in state.frontier:
-                text.append("▒▒", style="bold magenta")
-            elif coord in state.visited:
-                text.append("░░", style="dim red" if failed else "blue")
-            else:
-                text.append("  ")
+            token_key = _resolve_cell_key(cell, (r, c), state, path_set)
+            glyph, style = _CELL_TOKENS[token_key]
+            text.append(glyph, style=style)
         if r < last_row:
             text.append("\n")
 
@@ -426,39 +529,12 @@ def render_rich_maze(
 
 def _build_maze_panel(item: MazeItem, frame: MazeFrameState) -> Panel:
     """Build a Rich Panel for a single maze at the given `MazeFrameState`."""
-    step_count = max(frame.path_total - 1, 0)
-    if frame.phase == "ready":
-        border_style = "bright_black"
-        subtitle = (
-            f"[dim]Ready ({step_count} steps)[/]"
-            if frame.path_total > 0
-            else "[dim]Ready (no exit)[/]"
-        )
-    elif frame.phase == "searching":
-        border_style = "yellow"
-        subtitle = f"[yellow]BFS {frame.total_visited} · Q:{frame.queue_size}[/]"
-    elif frame.phase == "tracing":
-        border_style = "cyan"
-        subtitle = f"[cyan]Path {len(frame.path_revealed)}/{frame.path_total}[/]"
-    elif frame.phase == "solved":
-        border_style = "green"
-        if frame.total_visited > 0:
-            subtitle = f"[bold green]{step_count} steps · {frame.total_visited} vis[/]"
-        else:
-            subtitle = f"[bold green]Solved ({step_count} steps)[/]"
-    else:
-        border_style = "red"
-        if frame.total_visited > 0:
-            subtitle = f"[bold red]No path · {frame.total_visited} vis[/]"
-        else:
-            subtitle = "[bold red]No path (-1)[/]"
-
     body = render_rich_maze(item.grid, item.path, frame=frame)
     return Panel(
         Align.center(body),
         title=f"[bold]{item.title}[/]",
-        subtitle=subtitle,
-        border_style=border_style,
+        subtitle=_format_panel_subtitle(frame),
+        border_style=_PANEL_BORDER_STYLES[frame.phase],
         padding=(0, 1),
     )
 
@@ -484,12 +560,11 @@ def build_maze_grid_renderable(
 
     frames = [tl[min(step, len(tl) - 1)] for tl in resolved_timelines]
     finished_count = sum(1 for frame in frames if frame.phase in ("solved", "failed"))
-    mode_label = {"bfs": "BFS (node)", "wave": "BFS (wave)", "path": "Path only"}[mode]
 
     header = Text.assemble(
         ("Maze Algorithm Playback", "bold white"),
         ("  •  ", "dim"),
-        (f"Mode: {mode_label}", "bold magenta"),
+        (f"Mode: {_MODE_LABELS[mode]}", "bold magenta"),
         ("  •  ", "dim"),
         (f"Speed: {speed:g} sq/s", "bold cyan"),
         ("  •  ", "dim"),
@@ -514,40 +589,7 @@ def build_maze_grid_renderable(
                 )
         grid_table.add_row(*row_panels)
 
-    if mode == "path":
-        legend = Text.assemble(
-            ("SS", "bold black on green"),
-            (" Start  ", "dim"),
-            ("EE", "bold white on red"),
-            (" Exit  ", "dim"),
-            ("██", "bright_black"),
-            (" Wall  ", "dim"),
-            ("▓▓", "bold bright_yellow"),
-            (" Current  ", "dim"),
-            ("▒▒", "bold bright_cyan"),
-            (" Path  ", "dim"),
-            ("▒▒", "bold bright_green"),
-            (" Solved", "dim"),
-        )
-    else:
-        legend = Text.assemble(
-            ("SS", "bold black on green"),
-            (" Start  ", "dim"),
-            ("EE", "bold white on red"),
-            (" Exit  ", "dim"),
-            ("██", "bright_black"),
-            (" Wall  ", "dim"),
-            ("▓▓", "bold bright_yellow"),
-            (" Current  ", "dim"),
-            ("▒▒", "bold magenta"),
-            (" Queue  ", "dim"),
-            ("░░", "blue"),
-            (" Visited  ", "dim"),
-            ("▒▒", "bold bright_green"),
-            (" Path", "dim"),
-        )
-
-    return Group(Align.center(header), grid_table, Align.center(legend))
+    return Group(Align.center(header), grid_table, Align.center(_build_legend(mode)))
 
 
 def animate_maze_grid(
