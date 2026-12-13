@@ -305,6 +305,22 @@ def build_maze_timeline(
         return timeline
 
     frozen_visited = frozenset(visited)
+    if mode != "path" and item.trace is not None:
+        timeline.append(
+            MazeFrameState(
+                phase="solved",
+                visited=frozen_visited,
+                frontier=frozenset(),
+                current=frozenset(),
+                path_revealed=tuple(path_list),
+                path_head=None,
+                total_visited=len(frozen_visited),
+                queue_size=0,
+                path_total=len(path_list),
+            )
+        )
+        return timeline
+
     for k in range(1, len(path_list) + 1):
         is_done = k == len(path_list)
         timeline.append(
