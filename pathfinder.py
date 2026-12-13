@@ -70,7 +70,7 @@ def find_shortest_path(
     while path[-1] != start:
         r, c = path[-1]
         step = previous[r][c]
-        assert step is not None  # every cell on the path has a predecessor
+        assert step is not None 
         path.append(step)
 
     path.reverse()
