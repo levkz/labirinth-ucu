@@ -90,7 +90,7 @@ Unicode та кольорове `rich`-відображення лабіринт
 1. Активуйте віртуальне середовище та встановіть залежності:
    ```bash
    python3 -m venv venv
-   source venv/bin/activate
+   source venv/bin/activate (або на windows: .\venv\Scripts\Activate.ps1))
    pip install -r requirements.txt
    ```
 
