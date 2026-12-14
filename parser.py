@@ -36,17 +36,13 @@ def find_endpoints(grid: Grid) -> tuple[Coord | None, Coord | None]:
 
 def parse_text(maze_text: str) -> tuple[Grid, Coord | None, Coord | None]:
     """
-    [MOCK] Convert a multiline ASCII maze string into a 2D matrix.
+    Convert a multiline ASCII maze string into a 2D matrix.
 
     Args:
         maze_text: Multiline string using '#', '.', 'S', 'E'.
 
     Returns:
         Tuple of (grid, start_coord, end_coord).
-
-    TODO (Anna):
-        - Validate rectangular shape and enforce |n, m| < 10^4.
-        - Raise explicit ValueError on invalid characters or missing/multiple S/E.
     """
     lines = [line.strip() for line in maze_text.strip().splitlines() if line.strip()]
     grid: Grid = [
@@ -78,17 +74,13 @@ def to_text(grid: Grid, path: list[Coord] | int | None = None) -> str:
 
 def load_csv(filepath: str | Path) -> tuple[Grid, Coord | None, Coord | None]:
     """
-    [MOCK] Load an n x m maze matrix from a .csv file.
+    [Load n x m maze matrix from a .csv file.
 
     Args:
         filepath: Path to the CSV file.
 
     Returns:
         Tuple of (grid, start_coord, end_coord).
-
-    TODO (Anna):
-        - Support both comma-separated cells and dense string rows.
-        - Add streaming/memory checks for large matrices up to 10^4 x 10^4.
     """
     grid: Grid = []
     with open(filepath, mode="r", encoding="utf-8", newline="") as f:
@@ -103,7 +95,7 @@ def load_csv(filepath: str | Path) -> tuple[Grid, Coord | None, Coord | None]:
 
 def save_csv(grid: Grid, filepath: str | Path) -> None:
     """
-    [MOCK] Save a 2D maze matrix into a .csv file.
+    save a 2D maze matrix into a .csv file.
 
     Args:
         grid: 2D maze matrix.
