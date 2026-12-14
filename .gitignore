@@ -16,5 +16,4 @@ __pycache__/
 .idea/
 .githooks/
 
-# Local GIF rendering tool
 gif_tool/
