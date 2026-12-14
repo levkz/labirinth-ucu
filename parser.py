@@ -9,14 +9,11 @@ NOTE: Current implementation is a mock scaffold for project setup and
 interim demonstration.
 """
 
-from __future__ import annotations
-
 import csv
 from pathlib import Path
-from typing import TypeAlias
 
-Grid: TypeAlias = list[list[str]]
-Coord: TypeAlias = tuple[int, int]
+type Grid = list[list[str]]
+type Coord = tuple[int, int]
 
 WALL = "#"
 EMPTY = "."
@@ -52,7 +49,10 @@ def parse_text(maze_text: str) -> tuple[Grid, Coord | None, Coord | None]:
         - Raise explicit ValueError on invalid characters or missing/multiple S/E.
     """
     lines = [line.strip() for line in maze_text.strip().splitlines() if line.strip()]
-    grid: Grid = [list(line) for line in lines]
+    grid: Grid = [
+        [cell.strip() for cell in line.split(",")] if "," in line else list(line)
+        for line in lines
+    ]
     start, end = find_endpoints(grid)
     return grid, start, end
 

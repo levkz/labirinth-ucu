@@ -1,12 +1,12 @@
-
 import random
 
 
-def generate_maze(rows, cols):
+def generate_maze(rows, cols, seed=None):
     """Повертає випадковий лабіринт розміром rows x cols."""
     if rows < 5 or cols < 5:
         raise ValueError("Розміри мають бути не менші за 5")
 
+    rng = random.Random(seed)
     grid = []
 
     for _ in range(rows):
@@ -42,7 +42,7 @@ def generate_maze(rows, cols):
             stack.pop()
             continue
 
-        move = random.choice(directrions)
+        move = rng.choice(directrions)
 
         x1, y1 = stack[-1]
         x2, y2 = move
